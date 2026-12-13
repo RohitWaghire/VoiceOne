@@ -50,6 +50,18 @@
       .hidden { display: none !important; }
       .yt-head { font-size: 12px; font-weight: 600; margin-bottom: 8px; display: flex; align-items: center; }
       .yt-head span { font-weight: 400; font-size: 11px; color: #8d897a; margin-left: auto; }
+      .switch-row { justify-content: space-between; font-size: 13px; }
+      .switch-row label { cursor: pointer; }
+      .switch-row input {
+        appearance: none; display: grid; align-items: center; width: 36px; height: 22px;
+        margin: 0; padding: 2px; background: #d2ccba; border-radius: 12px; cursor: pointer;
+      }
+      .switch-row input::before {
+        content: ""; width: 18px; height: 18px; border-radius: 50%; background: #fffefa;
+      }
+      .switch-row input:checked { background: #44483d; }
+      .switch-row input:checked::before { justify-self: end; }
+      .switch-row input:disabled { opacity: .6; cursor: default; }
       .duck { margin-bottom: 0; }
       .duck label { font-size: 12px; color: #5a584e; white-space: nowrap; }
       .duck input { flex: 1; accent-color: #44483d; }
@@ -60,7 +72,7 @@
   </head>
   <body>
     <div class="card">
-      <h1><img class="logo" src="icons/icon48.png" alt="" /> VoiceOne <small>native AI translate & read</small></h1>
+      <h1><img class="logo" src="icons/icon48.png" alt="" /> VoiceOne <small>translate & read</small></h1>
       <p class="hint">Tip: right-click any selected text → <b>VoiceOne</b>. Or use the buttons below for the current selection.</p>
 
       <div class="row">
@@ -83,16 +95,19 @@
       <div class="text" id="text"></div>
 
       <div class="yt hidden" id="yt">
-        <div class="yt-head">🎓 Video dubbing <span id="ytStatus"></span></div>
+        <div class="yt-head">🎓 Video dubbing <span id="ytStatus" role="status"></span></div>
         <div class="row hidden" id="ytEnableRow">
           <button id="ytEnable" class="primary" style="flex:1">Enable dubbing on this site</button>
         </div>
-        <div id="ytControls">
+        <button id="ytReload" class="hidden">Reload video tab</button>
+        <div id="ytControls" class="hidden">
           <div class="row">
-            <select id="ytLang" title="Dub language"></select>
+            <label for="ytLang">Dub into</label>
+            <select id="ytLang"></select>
           </div>
-          <div class="row">
-            <button id="ytToggle" class="primary" style="flex:1">Start dubbing</button>
+          <div class="row switch-row">
+            <label for="ytToggle">Dub this video</label>
+            <input id="ytToggle" type="checkbox" role="switch" />
           </div>
           <div class="row duck">
             <label for="ytDuck">Original audio</label>

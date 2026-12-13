@@ -120,7 +120,22 @@
         <input id="newBcp47" type="text" placeholder="Voice locale (optional)" />
         <button id="addLang" type="button">Add language</button>
       </div>
-      <p class="note">Add any language the built-in Translator supports. Use a 2–3 letter ISO code (e.g. <b>sv</b>, <b>tr</b>, <b>vi</b>). The voice locale is optional and helps pick a matching read-aloud voice.</p>
+      <p class="note">Add any language your translator supports. Use a 2–3 letter ISO code (e.g. <b>sv</b>, <b>tr</b>, <b>vi</b>). The voice locale is optional and helps pick a matching read-aloud voice.</p>
+    </section>
+
+    <section id="firefoxTranslator" hidden>
+      <h2>Firefox translation</h2>
+      <p class="note">Connect a LibreTranslate server to translate video captions and selected text.
+        VoiceOne sends the text to the server you enter below. You can use a server on your own computer.</p>
+      <form id="translatorForm">
+        <p><label for="translatorUrl">Server URL</label>
+          <input id="translatorUrl" type="url" required placeholder="http://localhost:5000" /></p>
+        <p><label for="translatorKey">API key (optional)</label>
+          <input id="translatorKey" type="password" autocomplete="off" /></p>
+        <button type="submit">Save translation server</button>
+        <button id="disconnectTranslator" type="button">Disconnect</button>
+        <p id="translatorStatus" role="status"></p>
+      </form>
     </section>
 
     <div class="actions">

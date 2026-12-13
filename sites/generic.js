@@ -309,7 +309,6 @@
       findCueIndex: cap.findCueIndex,
       bcp47For: langs.bcp47For,
       labelFor: langs.labelFor,
-      mergeLanguages: langs.mergeLanguages,
     });
   })();
   bootPromise.catch((err) => console.warn("[VoiceOne] engine failed to load:", err));
@@ -328,8 +327,8 @@
       const engine = await bootPromise;
       if (msg.cmd === "state") {
         sendResponse({ watch: !!getVideo(), ...(await engine.stateSnapshot()) });
-      } else if (msg.cmd === "toggle") {
-        engine.toggle();
+      } else if (msg.cmd === "set-enabled") {
+        void engine.setEnabled(msg.enabled === true);
         sendResponse({ ok: true });
       } else if (msg.cmd === "lang") {
         engine.setTarget(msg.code);
