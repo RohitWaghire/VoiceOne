@@ -1,7 +1,9 @@
-// background.js — VoiceOne service worker / orchestrator.
+// background.js — VoiceOne extension background.
 // Selected text -> built-in Translator -> chrome.tts read-aloud, driven by a
 // right-click context menu, with a floating in-page control panel.
 
+import { libreTranslate } from "./lib/libretranslate.js";
+import { controlSpeech, getVoices, speak } from "./lib/speech.js";
 import {
   LANGUAGES,
   labelFor,
@@ -33,7 +35,7 @@ async function getPrefs() {
 // Let the injected panel (a content-script context) read the mirrored view from
 // session storage on (re)injection.
 chrome.storage.session
-  .setAccessLevel({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" })
+  .setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" })
   .catch(() => {});
 
 // ---------------------------------------------------------------------------
@@ -123,7 +125,11 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 // ---------------------------------------------------------------------------
 async function detectLanguage(text) {
   try {
-    if (!globalThis.LanguageDetector) return null;
+    if (!globalThis.LanguageDetector) {
+      const result = await globalThis.browser?.i18n.detectLanguage?.(text);
+      const match = result?.languages?.[0];
+      return match ? { lang: match.language, confidence: match.percentage / 100 } : null;
+    }
     if ((await LanguageDetector.availability()) === "unavailable") return null;
     const detector = await LanguageDetector.create();
     const results = await detector.detect(text);
@@ -166,12 +172,8 @@ async function getTranslator(src, tgt, onProgress) {
 }
 
 // ---------------------------------------------------------------------------
-// Speech (chrome.tts)
+// Speech
 // ---------------------------------------------------------------------------
-function getVoices() {
-  return new Promise((resolve) => chrome.tts.getVoices((v) => resolve(v || [])));
-}
-
 async function pickVoice(bcp47, preferred) {
   const voices = await getVoices();
   if (preferred) {
@@ -190,7 +192,7 @@ async function readAloud(tabId, text, bcp47, voiceName) {
 
   current.lastUtterance = { text, bcp47, voiceName };
 
-  chrome.tts.stop();
+  controlSpeech("stop");
   const opts = {
     lang: bcp47,
     rate: prefs.rate,
@@ -205,7 +207,7 @@ async function readAloud(tabId, text, bcp47, voiceName) {
     },
   };
   if (voiceName) opts.voiceName = voiceName;
-  chrome.tts.speak(text, opts);
+  speak(text, opts);
 }
 
 // ---------------------------------------------------------------------------
@@ -244,7 +246,9 @@ async function handleTranslateRead(tabId, text, target) {
     const srcLabel = lowConf ? "mixed" : langLabel(src);
 
     let translated = text;
-    if (baseCode(src) !== baseCode(target)) {
+    if (!chrome.tts) {
+      [translated] = await libreTranslate([text], "auto", baseCode(target));
+    } else if (baseCode(src) !== baseCode(target)) {
       const translator = await getTranslator(baseCode(src), baseCode(target), (p) =>
         setView(tabId, { status: `Downloading model… ${p}%` })
       );
@@ -333,13 +337,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   handleControl(msg);
 });
 
-// Translate a batch of YouTube caption cues to the dub target on-device.
+// Translate a batch of video caption cues to the dub target.
 // The content script chunks its requests, so each call stays small.
 async function ytTranslate({ texts, source, target }) {
   if (!Array.isArray(texts) || !texts.length) return { ok: true, texts: [] };
   const src = baseCode(source || "en");
   const tgt = baseCode(target || "en");
   if (src === tgt) return { ok: true, texts };
+  if (!chrome.tts) return { ok: true, texts: await libreTranslate(texts, src, tgt) };
   const translator = await getTranslator(src, tgt);
   const out = [];
   for (const t of texts) out.push(await translator.translate(t));
@@ -350,15 +355,15 @@ async function handleControl(msg) {
   const tabId = current?.tabId;
   switch (msg.action) {
     case "pause":
-      chrome.tts.pause();
+      controlSpeech("pause");
       setView(tabId, { paused: true });
       break;
     case "resume":
-      chrome.tts.resume();
+      controlSpeech("resume");
       setView(tabId, { paused: false });
       break;
     case "stop":
-      chrome.tts.stop();
+      controlSpeech("stop");
       setView(tabId, { speaking: false, paused: false, status: "Stopped" });
       break;
     case "repeat":
@@ -368,11 +373,11 @@ async function handleControl(msg) {
       }
       break;
     case "clear":
-      chrome.tts.stop();
+      controlSpeech("stop");
       setView(tabId, { text: "", status: "", speaking: false });
       break;
     case "close":
-      chrome.tts.stop();
+      controlSpeech("stop");
       if (tabId) chrome.tabs.sendMessage(tabId, { ns: "voiceone", cmd: "destroy" }).catch(() => {});
       chrome.storage.session.remove("voiceoneView").catch(() => {});
       current = {};

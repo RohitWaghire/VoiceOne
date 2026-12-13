@@ -7,24 +7,14 @@
 ![Version](https://img.shields.io/badge/version-1.3.0-blue.svg)
 
 Select any text, **translate it**, and have it **read aloud** — or **dub any captioned video**
-into your language with one click. Entirely powered by Chrome's **native, on-device AI**; works
-on regular web pages and inside Chrome's built-in PDF viewer.
+into your language from the browser toolbar. Chrome uses built-in on-device translation.
+[Firefox](#firefox-desktop) can use a LibreTranslate server you choose.
 
 **▶ [Install from the Chrome Web Store](https://chromewebstore.google.com/detail/voiceone/ingbabpokfkldjjpbgjkmfichemjagii)**
 
-<!-- hero demo GIF — record ~15s: open a captioned video → click the VoiceOne
-     button → audio ducks, narration starts → switch language in the dub panel.
-     Save as screenshots/dub-demo.gif, then uncomment:
-![One-click video dubbing](screenshots/dub-demo.gif)
--->
-
-
-Everything runs locally in the browser:
-
-- **Translation** → built-in **`Translator`** + **`LanguageDetector`** APIs
-- **Speech** → native **`chrome.tts`** API
-
-No account, no server, no analytics. Nothing you watch or select leaves the machine.
+VoiceOne has no developer-operated server or analytics. Chrome uses its native translator and
+speech API. Firefox uses browser speech synthesis and only contacts the configured translation
+server when translation is needed. See the [privacy policy](PRIVACY.md).
 
 ---
 
@@ -45,11 +35,9 @@ The floating panel reading a translation aloud:
 - **Right-click → VoiceOne** on any selected text:
   - **Auto Read Original Language** — reads the selection aloud in its own language.
   - **Translate & Read ▸ &lt;language&gt;** — translate into one of ~15 languages and read it.
-- **One-click video dubbing** — re-narrates any captioned video in **the language you choose**:
-  the original audio ducks down and the video's captions are spoken in sync by a clean TTS voice,
-  translated **on-device** when needed. A small on-page panel lets you **switch the dub language
-  live**, adjust how loud the original stays, and stop. No downloads, no external services,
-  no waiting.
+- **Video dubbing** — choose a target language and turn on the dub in the toolbar popup.
+  The original audio ducks while the captions are narrated in sync. You can close the popup
+  during playback and reopen it to change the language, mix the original audio, or stop.
 - **Works beyond YouTube (new in 1.3)** — dubbing runs on other video sites too, enabled by you,
   one site at a time. See [Supported sites](#supported-sites).
 - **Floating control panel** with **Pause · Resume · Repeat · Stop · Clear · ✕** and a live
@@ -67,19 +55,17 @@ The floating panel reading a translation aloud:
 
 | Site | How captions are read | Dub button |
 | --- | --- | --- |
-| **YouTube** | Dedicated adapter (InnerTube caption API) | In the player controls |
+| **YouTube** | Dedicated adapter (InnerTube caption API) | Toolbar popup |
 | **Vimeo** | Dedicated adapter (player config + WebVTT) | Toolbar popup |
 | **Dailymotion** | Dedicated adapter (player metadata, incl. embedded players) | Toolbar popup |
 | **Bilibili** | Dedicated adapter (subtitle JSON; usually needs you to be logged in) | Toolbar popup |
 | **Any other site** | Generic adapter — the page's standard HTML5 caption tracks | Toolbar popup |
 
 YouTube works out of the box. **Every other site is opt-in:** open the toolbar popup on that site
-and click **Enable dubbing on this site**. Chrome asks once, you approve, and dubbing works there
-from then on — including after a browser restart. Revoking the site later from
-`chrome://extensions` cleanly turns it back off.
+and click **Enable dubbing on this site**. Approve the browser prompt once to enable it
+across sessions. You can revoke site access from the browser’s extension settings.
 
-This is deliberate. VoiceOne ships with **`activeTab` only** — no standing permission to read your
-browsing. Sites are granted individually, by you, and only the ones you actually use.
+YouTube has a dedicated content script. Other sites are granted individually by you.
 
 The generic adapter works on any page whose video exposes real caption tracks. Some sites serve
 captions through a private API instead, and those need their own adapter — if a site you care
@@ -134,20 +120,34 @@ track in your chosen language, it's used directly — no translation step at all
 
 **Dubbing on YouTube:**
 
-1. Open any YouTube video with captions.
-2. Click the **VoiceOne logo button** in the player's bottom-right controls.
-3. The original audio ducks down and a clear voice narrates in sync. Videos in another language
-   show a brief on-device "Translating… %" pass first.
-4. Use the **VoiceOne dub panel** (bottom-left) to switch the dub language live, adjust how loud
-   the original audio stays, or stop (✕). Clicking the player button again also stops.
+1. Open a YouTube video with captions and click **VoiceOne** in the browser toolbar.
+2. Choose **Dub into**, then turn on **Dub this video**.
+3. Close the popup whenever you like. Reopen it to change the language, adjust the
+   original-audio level, or turn the dub off. Dubbing ends when you leave the video.
 
 **Dubbing anywhere else:**
 
-1. Open the video and click the **VoiceOne toolbar icon**.
-2. Click **Enable dubbing on this site** and approve Chrome's prompt (once per site).
-3. Press **Start dubbing** in the popup. The same dub panel appears on the page.
+1. Open the video and click the **VoiceOne** toolbar icon.
+2. Click **Enable dubbing on this site** and approve the browser prompt.
+3. Select a language and turn on **Dub this video**.
 
 Defaults for both live in **Settings → Video dubbing**.
+
+### Firefox desktop
+
+Requires Firefox 140 or newer. To try the extension from source:
+
+1. Run `node scripts/build-firefox.mjs`.
+2. In Firefox, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and
+   select `dist/firefox/manifest.json`. Firefox unloads temporary add-ons when it restarts.
+3. Pin or open **VoiceOne** from Firefox's Extensions menu. For translation between languages,
+   open **Settings → Firefox translation**, enter your [LibreTranslate](https://libretranslate.com/)
+   server URL and API key if required, and approve the requested permissions. An instance
+   running locally at `http://localhost:5000` is supported. Install a system speech voice for
+   the target language if Firefox does not list one.
+
+If the video already has captions in the chosen language, Firefox can narrate them without a
+translation server. The Firefox build is available for temporary installation from source.
 
 ---
 
@@ -156,19 +156,20 @@ Defaults for both live in **Settings → Video dubbing**.
 | File | Role |
 | --- | --- |
 | `manifest.json` | MV3 manifest, permissions, menu |
-| `background.js` | Service worker: menus, detection, translation, `chrome.tts`, panel state |
+| `background.js` | Extension background: menus, detection, translation, speech, panel state |
 | `panel.js` | Floating control panel injected into the page (Shadow DOM) |
-| `lib/dub-engine.js` | Site-agnostic dub engine: synced narration, audio duck, dub panel, translation batching |
-| `youtube.js` | YouTube site adapter: dub button, caption fetch, ad detection, SPA-navigation glue |
+| `lib/dub-engine.js` | Site-agnostic dub engine: synced narration, audio duck, per-video state, translation batching |
+| `youtube.js` | YouTube site adapter: caption fetch, ad detection, SPA-navigation glue |
 | `sites/generic.js` | Adapter for every other site: HTML5 caption tracks + Vimeo / Dailymotion / Bilibili |
 | `popup.html` / `popup.js` | Toolbar popup, dub controls, per-site enablement |
-| `options.html` / `options.js` | Preferences side panel (`chrome.storage.sync`) |
+| `options.html` / `options.js` | Preferences and Firefox translation connection |
+| `scripts/build-firefox.mjs` | Build Firefox Manifest V3 package |
 | `lib/languages.js` | Language list + TTS hints |
 | `lib/captions.js` | Caption parsers: YouTube json3/srv3, WebVTT, SRT, Bilibili JSON |
 | `icons/` | Toolbar/store icons |
 
 Adding a site means writing a `getCues()` for it in `sites/generic.js` and registering its
-hostname — the engine, panel, and popup controls come for free.
+hostname — the engine and popup controls come for free.
 
 ---
 
@@ -202,7 +203,3 @@ hostname — the engine, panel, and popup controls come for free.
 ## License
 
 Released under the [MIT License](LICENSE) © 2026 Rohit Waghire.
-
----
-
-*VoiceOne is a local-first demo of Chrome's built-in AI.*

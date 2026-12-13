@@ -31,7 +31,7 @@ let panelWindowId = null;
 chrome.windows.getCurrent().then((w) => (panelWindowId = w.id)).catch(() => {});
 
 $("settings").addEventListener("click", () => {
-  if (panelWindowId === null) return chrome.runtime.openOptionsPage();
+  if (!chrome.sidePanel || panelWindowId === null) return chrome.runtime.openOptionsPage();
   // Popup dismisses itself once the panel takes focus.
   chrome.sidePanel.open({ windowId: panelWindowId }).catch(() => chrome.runtime.openOptionsPage());
 });
@@ -77,8 +77,8 @@ chrome.storage.session.get("voiceoneView").then(({ voiceoneView }) => render(voi
   }
   if (url.protocol !== "https:") return; // no dubbing on chrome://, file:// etc.
   const isYouTube = url.hostname === "www.youtube.com";
-  if (isYouTube && !url.pathname.startsWith("/watch")) return; // home/feed pages
-  const originPattern = url.origin + "/*";
+  if (isYouTube && url.pathname !== "/watch") return; // home/feed pages
+  const originPattern = url.protocol + "//" + url.hostname + "/*";
 
   // Sites whose player lives in a cross-origin iframe need that origin granted
   // too, and the content script registered in every frame.
@@ -115,46 +115,64 @@ chrome.storage.session.get("voiceoneView").then(({ voiceoneView }) => render(voi
     }
 
     if (!st) {
-      // Injection still couldn't reach it — hand the user a one-click fix.
-      $("ytStatus").textContent = "tab needs a reload";
-      $("ytLang").disabled = true;
-      $("ytDuck").disabled = true;
-      const btn = $("ytToggle");
-      btn.textContent = "Reload video tab";
-      btn.addEventListener("click", () => {
-        chrome.tabs.reload(tab.id);
-        window.close();
-      });
+      $("ytStatus").textContent = "Tab needs a reload";
+      $("ytControls").classList.add("hidden");
+      $("ytReload").classList.remove("hidden");
+      $("ytReload").addEventListener("click", () => chrome.tabs.reload(tab.id));
       return;
     }
 
-    const toggleBtn = $("ytToggle");
-    const setToggle = (active, preparing) => {
-      toggleBtn.textContent = preparing ? "Starting…" : active ? "Stop dubbing" : "Start dubbing";
-      toggleBtn.disabled = !!preparing; // a click mid-prep would no-op yet flip the label
-      $("ytStatus").textContent = active ? "dubbing" : "";
-    };
-    setToggle(st.active, st.preparing);
-
+    const toggle = $("ytToggle");
     const langSel = $("ytLang");
     for (const lang of mergeLanguages(st.customLangs)) {
       const opt = document.createElement("option");
       opt.value = lang.code;
-      opt.textContent = "Dub into " + lang.label;
-      if (lang.code === st.target) opt.selected = true;
+      opt.textContent = lang.label;
       langSel.appendChild(opt);
     }
-    langSel.addEventListener("change", () => sendYt("lang", { code: langSel.value }));
 
-    toggleBtn.addEventListener("click", async () => {
-      // Re-query: the dub may have been started/stopped from the page while
-      // this popup sat open, making the snapshot stale.
-      const live = (await sendYt("state")) || st;
-      await sendYt("toggle");
-      if (!live.active) window.close(); // starting — get out of the way, panel appears on page
-      else setToggle(false, false);
-      st.active = !live.active;
-    });
+    let pending = false;
+    let revision = 0;
+    async function refresh() {
+      const request = ++revision;
+      const view = await sendYt("state");
+      if (request !== revision || pending) return;
+      if (view?.watch) {
+        st = view;
+        renderState(st);
+      } else {
+        toggle.disabled = true;
+        langSel.disabled = true;
+        duck.disabled = true;
+        $("ytStatus").textContent = "Reopen VoiceOne on the video tab";
+      }
+    }
+
+    function renderState(view) {
+      toggle.checked = view.active || view.preparing;
+      toggle.disabled = false;
+      langSel.disabled = false;
+      duck.disabled = false;
+      langSel.value = view.target;
+      const status = view.status || "";
+      if ($("ytStatus").textContent !== status) $("ytStatus").textContent = status;
+    }
+
+    async function update(cmd, data) {
+      pending = true;
+      toggle.disabled = true;
+      langSel.disabled = true;
+      ++revision;
+      try {
+        await sendYt(cmd, data);
+      } finally {
+        pending = false;
+        await refresh();
+      }
+    }
+
+    toggle.addEventListener("change", () => update("set-enabled", { enabled: toggle.checked }));
+    langSel.addEventListener("change", () => update("lang", { code: langSel.value }));
 
     const duck = $("ytDuck");
     const duckOut = $("ytDuckOut");
@@ -166,6 +184,12 @@ chrome.storage.session.get("voiceoneView").then(({ voiceoneView }) => render(voi
       sendYt("duck", { value: Number(duck.value) });
     });
     duck.addEventListener("change", () => sendYt("duck", { value: Number(duck.value), persist: true }));
+    renderState(st);
+    // The popup is disposable. Only query while it is open and let the tab
+    // own playback, translation progress, and cancellation.
+    setInterval(() => {
+      if (!pending) void refresh();
+    }, 750);
   }
 
   const enabled =
@@ -205,7 +229,7 @@ chrome.storage.session.get("voiceoneView").then(({ voiceoneView }) => render(voi
     } catch (err) {
       // A leftover registration from an earlier grant is fine; anything else
       // is a real failure the user should see.
-      if (!String(err?.message).includes("Duplicate")) {
+      if (!(await chrome.scripting.getRegisteredContentScripts({ ids: ["voiceone-dub:" + originPattern] }).catch(() => [])).length) {
         console.warn("[VoiceOne] site registration failed:", err);
         $("ytStatus").textContent = "couldn't enable — try again";
         return;

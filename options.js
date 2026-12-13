@@ -1,5 +1,7 @@
 // options.js — read/write preferences in chrome.storage.sync under the "prefs" key.
 
+import { libreTranslateEndpoint, translationPermissions } from "./lib/libretranslate.js";
+import { getVoices } from "./lib/speech.js";
 import { LANGUAGES, mergeLanguages } from "./lib/languages.js";
 
 const DEFAULTS = {
@@ -115,19 +117,58 @@ $("newBcp47").addEventListener("keydown", (e) => {
   if (e.key === "Enter") addCustomLang();
 });
 
-// Populate the voice list from chrome.tts, then load saved prefs.
-chrome.tts.getVoices((voices) => {
-  (voices || [])
-    .slice()
-    .sort((a, b) => (a.lang || "").localeCompare(b.lang || ""))
-    .forEach((v) => {
-      const opt = document.createElement("option");
-      opt.value = v.voiceName;
-      opt.textContent = `${v.voiceName} (${v.lang})`;
-      $("voice").appendChild(opt);
-    });
-  load();
-});
+async function populateVoices() {
+  const select = $("voice");
+  const { prefs } = await chrome.storage.sync.get("prefs");
+  const selected = select.value || prefs?.voice || "";
+  const voices = await getVoices();
+  select.length = 1;
+  for (const voice of voices.sort((a, b) => (a.lang || "").localeCompare(b.lang || ""))) {
+    const opt = document.createElement("option");
+    opt.value = voice.voiceName;
+    opt.textContent = `${voice.voiceName} (${voice.lang})`;
+    select.appendChild(opt);
+  }
+  select.value = [...select.options].some((option) => option.value === selected) ? selected : "";
+}
+
+void load();
+void populateVoices();
+if (!chrome.tts) {
+  globalThis.speechSynthesis?.addEventListener("voiceschanged", populateVoices);
+  $("firefoxTranslator").hidden = false;
+  const url = $("translatorUrl");
+  const key = $("translatorKey");
+  const status = $("translatorStatus");
+  chrome.storage.local.get("libreTranslate").then(({ libreTranslate }) => {
+    url.value = libreTranslate?.url || "";
+    key.value = libreTranslate?.apiKey || "";
+  });
+
+  $("translatorForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const endpoint = libreTranslateEndpoint(url.value.trim());
+      const apiKey = key.value.trim();
+      const allowed = await chrome.permissions.request(translationPermissions(endpoint.origin, apiKey));
+      if (!allowed) {
+        status.textContent = "Permission declined";
+        return;
+      }
+      await chrome.storage.local.set({ libreTranslate: { url: endpoint.url, apiKey } });
+      status.textContent = "Server saved";
+    } catch (error) {
+      status.textContent = error.message || "Couldn't save the server";
+    }
+  });
+
+  $("disconnectTranslator").addEventListener("click", async () => {
+    await chrome.storage.local.remove("libreTranslate");
+    url.value = "";
+    key.value = "";
+    status.textContent = "Server disconnected";
+  });
+}
 
 async function load() {
   const { prefs } = await chrome.storage.sync.get("prefs");
@@ -138,7 +179,6 @@ async function load() {
   $("pitch").value = p.pitch;
   $("volume").value = p.volume;
   $("ytDuck").value = p.ytDuck;
-  $("voice").value = p.voice;
 
   renderTargets();
   $("defaultTarget").value = p.defaultTarget;
